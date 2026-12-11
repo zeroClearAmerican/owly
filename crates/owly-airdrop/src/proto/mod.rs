@@ -8,4 +8,6 @@ pub mod mdns;
 pub mod messages;
 pub mod plist;
 pub mod receiver;
+#[cfg(feature = "record")]
+pub mod record;
 pub mod sender;

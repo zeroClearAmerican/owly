@@ -8,7 +8,9 @@
 //! writes into a staging directory.
 //!
 //! Policy is the caller's: this machine prompts for every `/Ask` and never
-//! accepts on its own (ASK-3). It serves Everyone mode only.
+//! accepts on its own (ASK-3). It serves Everyone mode, or Contacts Only
+//! with a check of the sender's record the caller supplies
+//! ([`Visibility`]).
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -20,7 +22,8 @@ use super::archive::extract::{self, Allowed, RelPath, Rules};
 use super::archive::{self, Unpacked, Unpacker};
 use super::http::{self, BodyDecoder, RequestHead};
 use super::messages::{
-    AskRequest, AskResponse, DiscoverRequest, DiscoverResponse, Offer, STATUS_EVERYONE,
+    AskRequest, AskResponse, DiscoverRequest, DiscoverResponse, Offer, STATUS_CONTACT,
+    STATUS_EVERYONE, STATUS_NOT_A_CONTACT,
 };
 use super::plist;
 
@@ -58,6 +61,41 @@ impl Default for Limits {
     }
 }
 
+/// Whether a sender's record (§7) is one this receiver answers: given its
+/// `SenderRecordData`, or `None` when the request carried none. Verifying
+/// it, and the clock that takes, are the caller's.
+pub type RecordCheck = Arc<dyn Fn(Option<&[u8]>) -> bool + Send + Sync>;
+
+/// Who may see this receiver and ask it (ID-6).
+#[derive(Clone, Default)]
+pub enum Visibility {
+    /// Every sender (ID-4).
+    #[default]
+    Everyone,
+    /// Only senders whose record passes the check (ID-3). Others get
+    /// `StatusCode` `401` and no name from `/Discover` (DISC-2), and a
+    /// `401` to `/Ask` without anyone being asked.
+    ContactsOnly(RecordCheck),
+}
+
+impl Visibility {
+    fn admits(&self, record: Option<&[u8]>) -> bool {
+        match self {
+            Visibility::Everyone => true,
+            Visibility::ContactsOnly(check) => check(record),
+        }
+    }
+}
+
+impl fmt::Debug for Visibility {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Visibility::Everyone => "Everyone",
+            Visibility::ContactsOnly(_) => "ContactsOnly",
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub computer_name: String,
@@ -67,6 +105,7 @@ pub struct Config {
     pub media_capabilities: Vec<u8>,
     pub ask_timeout: Duration,
     pub limits: Limits,
+    pub visibility: Visibility,
 }
 
 impl Config {
@@ -77,6 +116,7 @@ impl Config {
             media_capabilities: br#"{"Version":1}"#.to_vec(),
             ask_timeout: ASK_TIMEOUT,
             limits: Limits::default(),
+            visibility: Visibility::Everyone,
         }
     }
 }
@@ -503,13 +543,33 @@ impl Connection {
             return;
         };
         self.slots.discover = true;
-        // Everyone mode: every sender may see this receiver (ID-4).
-        let response = DiscoverResponse {
-            status_code: Some(STATUS_EVERYONE),
-            receiver_computer_name: Some(self.config.computer_name.clone()),
-            receiver_model_name: Some(self.config.model_name.clone()),
-            receiver_media_capabilities: Some(self.config.media_capabilities.clone()),
-            receiver_record: None,
+        let listed = self
+            .config
+            .visibility
+            .admits(request.sender_record.as_deref());
+        let response = if listed {
+            // Everyone mode lists every sender (ID-4); Contacts Only, the
+            // ones that matched (ID-3).
+            let status = match self.config.visibility {
+                Visibility::Everyone => STATUS_EVERYONE,
+                Visibility::ContactsOnly(_) => STATUS_CONTACT,
+            };
+            DiscoverResponse {
+                status_code: Some(status),
+                receiver_computer_name: Some(self.config.computer_name.clone()),
+                receiver_model_name: Some(self.config.model_name.clone()),
+                receiver_media_capabilities: Some(self.config.media_capabilities.clone()),
+                receiver_record: None,
+            }
+        } else {
+            // DISC-2: no name, so the sender doesn't list us.
+            DiscoverResponse {
+                status_code: Some(STATUS_NOT_A_CONTACT),
+                receiver_computer_name: None,
+                receiver_model_name: None,
+                receiver_media_capabilities: None,
+                receiver_record: None,
+            }
         };
         let body = plist::to_bytes(&response.to_plist());
         self.transmit(http::response(
@@ -517,7 +577,9 @@ impl Connection {
             &[("Content-Type", "application/octet-stream")],
             &body,
         ));
-        self.events.push_back(Event::Discovered(request));
+        if listed {
+            self.events.push_back(Event::Discovered(request));
+        }
         self.state = State::Head;
     }
 
@@ -526,6 +588,15 @@ impl Connection {
             self.fail(400);
             return;
         };
+        // A sender Contacts Only doesn't list is declined unasked (ASK-1).
+        if !self
+            .config
+            .visibility
+            .admits(request.sender_record.as_deref())
+        {
+            self.fail(401);
+            return;
+        }
         // ASK-5: every path is checked before anyone is asked about it, and
         // what's written must be what the prompt names: `FileBomPath` is
         // `./<FileName>`, or `./<folder>/<FileName>` for a regular file, as
@@ -772,6 +843,98 @@ mod tests {
         connection.ask(&offered(&[("photo.jpg", "./photo.jpg", false)]));
         assert!(matches!(connection.poll(), Some(Event::Ask(_))));
         connection
+    }
+
+    /// Contacts Only, admitting the record `b"mine"` alone.
+    fn contacts_only() -> Connection {
+        let mut config = Config::new("Receiver");
+        config.visibility =
+            Visibility::ContactsOnly(Arc::new(|record| record == Some(&b"mine"[..])));
+        Connection::new(Arc::new(config))
+    }
+
+    fn with_record(mut value: plist::Value, record: Option<&[u8]>) -> plist::Value {
+        if let (plist::Value::Dict(d), Some(r)) = (&mut value, record) {
+            d.insert("SenderRecordData".into(), plist::Value::Data(r.to_vec()));
+        }
+        value
+    }
+
+    /// The `/Discover` response's plist, and the events beside it.
+    fn discover(connection: &mut Connection, record: Option<&[u8]>) -> (DiscoverResponse, bool) {
+        connection.discover(&with_record(plist::Value::Dict(BTreeMap::new()), record));
+        let mut response = None;
+        let mut discovered = false;
+        while let Some(event) = connection.poll() {
+            match event {
+                Event::Transmit(bytes) => {
+                    assert!(bytes.starts_with(b"HTTP/1.1 200 OK\r\n"));
+                    let at = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                    let value = plist::from_bytes(&bytes[at..], &plist::Limits::default()).unwrap();
+                    response = Some(DiscoverResponse::from_plist(&value).unwrap());
+                }
+                Event::Discovered(_) => discovered = true,
+                _ => {}
+            }
+        }
+        (response.expect("no response"), discovered)
+    }
+
+    // spec: ID-4
+    #[test]
+    fn everyone_mode_lists_every_sender() {
+        let mut connection = Connection::new(Arc::new(Config::new("Receiver")));
+        let (response, discovered) = discover(&mut connection, None);
+        assert_eq!(response.status_code, Some(STATUS_EVERYONE));
+        assert_eq!(response.receiver_computer_name.as_deref(), Some("Receiver"));
+        assert!(discovered);
+    }
+
+    // spec: ID-3, DISC-2
+    #[test]
+    fn contacts_only_lists_only_senders_whose_record_passes() {
+        let (response, discovered) = discover(&mut contacts_only(), Some(b"mine"));
+        assert_eq!(response.status_code, Some(STATUS_CONTACT));
+        assert_eq!(response.receiver_computer_name.as_deref(), Some("Receiver"));
+        assert!(discovered);
+
+        for record in [None, Some(&b"theirs"[..])] {
+            let (response, discovered) = discover(&mut contacts_only(), record);
+            assert_eq!(response.status_code, Some(STATUS_NOT_A_CONTACT));
+            assert_eq!(response.receiver_computer_name, None);
+            assert_eq!(response.receiver_model_name, None);
+            assert!(!discovered);
+        }
+    }
+
+    // spec: ID-3, ASK-1
+    #[test]
+    fn contacts_only_declines_strangers_asks_unasked() {
+        let offer = || offered(&[("photo.jpg", "./photo.jpg", false)]);
+        let mut connection = contacts_only();
+        connection.ask(&with_record(offer(), Some(b"mine")));
+        assert!(matches!(connection.poll(), Some(Event::Ask(_))));
+
+        for record in [None, Some(&b"theirs"[..])] {
+            let mut connection = contacts_only();
+            connection.ask(&with_record(offer(), record));
+            let mut asked = false;
+            let mut answer = None;
+            while let Some(event) = connection.poll() {
+                match event {
+                    Event::Ask(_) => asked = true,
+                    Event::Transmit(bytes) => answer = Some(bytes),
+                    _ => {}
+                }
+            }
+            assert!(!asked);
+            assert!(
+                answer
+                    .unwrap()
+                    .starts_with(b"HTTP/1.1 401 Unauthorized\r\n")
+            );
+            assert!(matches!(connection.state, State::Closed));
+        }
     }
 
     // spec: ASK-2
