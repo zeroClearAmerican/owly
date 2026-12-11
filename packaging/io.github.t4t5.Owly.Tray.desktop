@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Owly AirDrop
+GenericName=AirDrop receiver
+Comment=Receive AirDrop from your own iPhone, into Downloads
+Exec=owly tray
+Icon=document-share
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=airdrop;iphone;apple;share;
+X-KDE-StartupNotify=false

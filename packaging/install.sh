@@ -5,7 +5,8 @@
 #
 #   packaging/install.sh owly          owlyd, the owly CLI, and their
 #                                      systemd, D-Bus, polkit,
-#                                      NetworkManager and udev files
+#                                      NetworkManager and udev files,
+#                                      and the tray's desktop entry
 #   packaging/install.sh omdrop-owl    omdrop-core's radio hooks, on owly,
 #                                      and omdrop-awdl's helper and tools
 #                                      for Omdrop without omdrop-core
@@ -150,6 +151,7 @@ case "$PKG" in
     put 644 "$ROOT/packaging/io.github.t4t5.Owly.policy" "$DATADIR/polkit-1/actions/io.github.t4t5.Owly.policy"
     put 644 "$ROOT/packaging/90-owly-unmanaged.conf" "$LIBDIR/NetworkManager/conf.d/90-owly-unmanaged.conf"
     put 644 "$ROOT/packaging/10-owly-awdl0.link" "$LIBDIR/systemd/network/10-owly-awdl0.link"
+    put 644 "$ROOT/packaging/io.github.t4t5.Owly.Tray.desktop" "$DATADIR/applications/io.github.t4t5.Owly.Tray.desktop"
     put 644 "$ROOT/README.md" "$DOCDIR/README.md"
     put 644 "$ROOT/LICENSE" "$LICENSEDIR/LICENSE"
     ;;

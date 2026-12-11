@@ -100,6 +100,18 @@ owly send --to "Jane's iPhone" photo.jpg
 
 Make sure you set your phone's Airdrop setting to "Everyone for 10 minutes".
 
+### Tray
+
+`owly tray` puts an AirDrop icon in the system tray. Click it to start receiving, and again to stop. Only your own Apple devices can see this computer: put the phone numbers and email addresses of your Apple ID in `~/.config/owly/receiver.toml`,
+
+```toml
+me = ["+1 555 555 0100", "you@example.com"]   # phone numbers with their country code
+# name = "My PC"     # what your iPhone shows (default: the host name)
+# dir = "/srv/drop"  # where files go (default: your Downloads folder)
+```
+
+and an iPhone signed in to that Apple ID will see it in AirDrop, while other people's won't. Your devices' files are saved without asking, and a notification opens them. On cards that run exclusive mode, such as every Intel card, Wi-Fi is off while the tray is receiving. "Start at login" in its menu starts it with your session.
+
 ## Desktop and script integration
 
 `owly browse --json`, `owly receive --json` and `owly radio up --json` provide JSON Lines events for frontends. The receiver reads acceptance decisions from stdin, so a frontend can ask before each incoming transfer. Normal interactive output remains the default. See [the JSON CLI interface](docs/cli-json.md) for event fields, process lifetime and examples.

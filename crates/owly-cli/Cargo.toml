@@ -16,8 +16,9 @@ path = "src/main.rs"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
+ksni = { version = "0.3", default-features = false, features = ["tokio"] }
 nix = { version = "0.31", default-features = false, features = ["hostname", "net", "signal", "user"] }
-owly-airdrop = { path = "../owly-airdrop", features = ["mdns"] }
+owly-airdrop = { path = "../owly-airdrop", features = ["mdns", "record"] }
 owly-awdl = { path = "../owly-awdl" }
 owly-radio = { path = "../owly-radio" }
 owlyd = { path = "../owlyd" }
@@ -26,6 +27,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
+toml = "0.9"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 

@@ -39,7 +39,7 @@ const AIRDROP_PORT: u16 = 8770;
 /// Where we receive: the port omdrop's firewall rule opens on `awdl0`
 /// (docs/implementation.md, NET-4). A host firewall that blocks the
 /// port is the first reason a phone never lists us.
-const RECEIVE_PORT: u16 = 8771;
+pub(crate) const RECEIVE_PORT: u16 = 8771;
 
 /// Where and as whom: the flags every AirDrop command takes.
 #[derive(clap::Args)]
@@ -294,15 +294,15 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
     })
 }
 
-struct Interface {
-    name: String,
-    index: u32,
-    addr: Ipv6Addr,
+pub(crate) struct Interface {
+    pub(crate) name: String,
+    pub(crate) index: u32,
+    pub(crate) addr: Ipv6Addr,
 }
 
 impl Interface {
     /// The interface's index and IPv6 link-local address (NET-1, NET-2).
-    fn lookup(name: &str) -> io::Result<Self> {
+    pub(crate) fn lookup(name: &str) -> io::Result<Self> {
         let index = nix::net::if_::if_nametoindex(name)
             .map_err(|e| io::Error::other(format!("{name}: {e}")))?;
         let addr = nix::ifaddrs::getifaddrs()?
@@ -357,7 +357,7 @@ impl Lease {
 }
 
 /// The burst the radio asks receivers to announce in (MDNS-7).
-fn burst(announce: Option<Announce>) -> Option<mdns::Burst> {
+pub(crate) fn burst(announce: Option<Announce>) -> Option<mdns::Burst> {
     let a = announce?;
     eprintln!(
         "announcing {} times {} ms apart, every {} s, as the radio asks",
@@ -393,7 +393,7 @@ fn random_service_id() -> io::Result<String> {
 /// For a modified EUI-64 address (`fe80::XXYY:ZZff:feAA:BBCC`), this recovers
 /// the 6-byte interface MAC; otherwise it takes 6 bytes of the interface
 /// identifier.
-fn interface_service_id(addr: Ipv6Addr) -> String {
+pub(crate) fn interface_service_id(addr: Ipv6Addr) -> String {
     let o = addr.octets();
     let mut id = [o[8], o[9], o[10], o[13], o[14], o[15]];
     if o[11] == 0xff && o[12] == 0xfe {
