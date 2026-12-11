@@ -27,6 +27,13 @@ pub trait Ops: Send + Sync {
     fn wifi_interfaces(&self) -> Vec<String>;
     /// `managed`, `monitor`, `IBSS`, `AP`, ... as `iw` names them.
     fn iface_type(&self, iface: &str) -> Option<String>;
+    /// Why nl80211 can't be reached, when it can't: without it no
+    /// interface has a type, so [`Ops::iface_type`] is `None` for all of
+    /// them. A security policy that denies the netlink socket (SELinux)
+    /// shows up here.
+    fn nl80211_error(&self) -> Option<String> {
+        None
+    }
     /// The kernel driver's name, such as `mt7925e`.
     fn driver(&self, iface: &str) -> Option<String>;
     /// The card's PCI or USB ID, such as `14c3:0717`.
@@ -164,6 +171,10 @@ impl Ops for System {
 
     fn iface_type(&self, iface: &str) -> Option<String> {
         Some(self.interface(iface)?.iftype.name())
+    }
+
+    fn nl80211_error(&self) -> Option<String> {
+        Nl80211::open().err().map(|e| e.to_string())
     }
 
     fn driver(&self, iface: &str) -> Option<String> {

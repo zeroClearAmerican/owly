@@ -26,9 +26,11 @@
 #   PREFIX       /usr
 #   BINDIR       $PREFIX/bin, for the owly CLI
 #   LIBDIR       $PREFIX/lib. The hooks go in $LIBDIR/omdrop-owl
-#   LIBEXECDIR   $LIBDIR. owlyd goes in $LIBEXECDIR/owly. With SELinux, use
-#                /usr/libexec: from /usr/lib, systemd leaves owlyd in init_t,
-#                which can't reach nl80211
+#   LIBEXECDIR   $LIBDIR, or $PREFIX/libexec when installing to this
+#                system (no DESTDIR) with SELinux on. owlyd goes in
+#                $LIBEXECDIR/owly. With SELinux, use /usr/libexec: from
+#                /usr/lib, systemd leaves owlyd in init_t, which can't reach
+#                nl80211
 #   DATADIR      $PREFIX/share
 #   LICENSEDIR   $DATADIR/licenses/<package>
 #   DOCDIR       $DATADIR/doc/<package>
@@ -61,7 +63,13 @@ DESTDIR=${DESTDIR:-}
 PREFIX=${PREFIX:-/usr}
 BINDIR=${BINDIR:-$PREFIX/bin}
 LIBDIR=${LIBDIR:-$PREFIX/lib}
-LIBEXECDIR=${LIBEXECDIR:-$LIBDIR}
+# SELinux labels /usr/libexec bin_t, which systemd runs services from in
+# unconfined_service_t. A package build (DESTDIR) sets it itself.
+if [ -z "$DESTDIR" ] && [ -d /sys/fs/selinux ]; then
+  LIBEXECDIR=${LIBEXECDIR:-$PREFIX/libexec}
+else
+  LIBEXECDIR=${LIBEXECDIR:-$LIBDIR}
+fi
 DATADIR=${DATADIR:-$PREFIX/share}
 LICENSEDIR=${LICENSEDIR:-$DATADIR/licenses/$PKG}
 DOCDIR=${DOCDIR:-$DATADIR/doc/$PKG}

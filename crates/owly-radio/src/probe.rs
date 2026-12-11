@@ -118,6 +118,21 @@ pub fn find_station(ops: &dyn Ops, settings: &Settings) -> Result<Station, Missi
         }),
     };
     let Some(name) = name else {
+        // Interfaces in sysfs but none with a type: nl80211 is out of
+        // reach, which isn't the same as having no Wi-Fi.
+        let wifi = ops.wifi_interfaces();
+        if settings.station.is_none()
+            && !wifi.is_empty()
+            && let Some(e) = ops.nl80211_error()
+        {
+            return Err(missing(
+                "hardware",
+                format!(
+                    "This computer has Wi-Fi ({}), but nl80211 can't be reached ({e}), so Owly can't tell what it is. With SELinux on, that's owlyd running in a domain without netlink access: it has to be installed under /usr/libexec, not /usr/lib.",
+                    wifi.join(", ")
+                ),
+            ));
+        }
         return Err(missing(
             "hardware",
             match &settings.station {

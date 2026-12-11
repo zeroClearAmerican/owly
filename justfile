@@ -67,7 +67,7 @@ uninstall:
     -sudo rmdir /usr/lib/omdrop/radio /usr/lib/omdrop /usr/lib/omdrop-owl /usr/share/licenses/omdrop-owl
     -sudo systemctl stop owlyd
     BINDIR=/usr/local/bin packaging/install.sh --list owly | sudo xargs rm -f
-    -sudo rmdir /usr/lib/owly /usr/share/doc/owly /usr/share/licenses/owly
+    -sudo rmdir /usr/lib/owly /usr/libexec/owly /usr/share/doc/owly /usr/share/licenses/owly
     sudo systemctl daemon-reload
     sudo busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
     -sudo nmcli general reload conf
@@ -79,7 +79,7 @@ uninstall:
 [group('phone')]
 radio *args:
     @{{ release }}
-    @cmp -s "${CARGO_TARGET_DIR:-target}/release/owlyd" /usr/lib/owly/owlyd || just install
+    @cmp -s "${CARGO_TARGET_DIR:-target}/release/owlyd" "$(packaging/install.sh --list owly | grep /owlyd$)" || just install
     {{ owly }} radio up "$@"
 
 # Receive files and links into /tmp/owly-receive

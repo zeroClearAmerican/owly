@@ -59,6 +59,8 @@ struct FakeOps {
     ufw: bool,
     /// rfkill blocks the card: Wi-Fi is turned off.
     rfkill: bool,
+    /// nl80211 can't be reached, as when SELinux denies the socket.
+    nl80211_error: Option<String>,
     /// The station's gateway answers a ping, while it's associated.
     gateway: Mutex<bool>,
     /// NetworkManager reconnects by itself once it has the station back.
@@ -124,6 +126,7 @@ impl FakeOps {
             late_supplicant: false,
             ufw: false,
             rfkill: false,
+            nl80211_error: None,
             gateway: Mutex::new(true),
             autoconnect: true,
             managed: Mutex::new(BTreeMap::new()),
@@ -178,6 +181,9 @@ impl Ops for FakeOps {
         self.ifaces.lock().unwrap().keys().cloned().collect()
     }
     fn iface_type(&self, iface: &str) -> Option<String> {
+        if self.nl80211_error.is_some() {
+            return None;
+        }
         self.kind(iface).map(|k| {
             if k == "active-monitor" {
                 "monitor".into()
@@ -185,6 +191,9 @@ impl Ops for FakeOps {
                 k
             }
         })
+    }
+    fn nl80211_error(&self) -> Option<String> {
+        self.nl80211_error.clone()
     }
     fn driver(&self, _iface: &str) -> Option<String> {
         Some(self.driver.clone())
@@ -638,6 +647,19 @@ fn probe_explains_what_stands_in_the_way() {
     assert!(!caps.hardware);
     assert!(
         caps.missing[0].say.contains("no Wi-Fi interface"),
+        "{caps:?}"
+    );
+
+    // Wi-Fi in sysfs that nl80211 can't be asked about isn't "no Wi-Fi".
+    let fx = Fx::with(|o| o.nl80211_error = Some("Permission denied (os error 13)".into()));
+    let caps = fx.backend().probe();
+    assert!(!caps.hardware);
+    let say = &caps.missing[0].say;
+    assert!(
+        say.contains("nl80211 can't be reached")
+            && say.contains("Permission denied")
+            && say.contains(STATION)
+            && say.contains("/usr/libexec"),
         "{caps:?}"
     );
 }
